@@ -1,0 +1,148 @@
+mutation CreateSeedData @auth(level: NO_ACCESS) @transaction {
+  player_insertMany(data: [
+    {
+      id: "550e8400-e29b-41d4-a716-446655440000",
+      username: "testuser1",
+      email: "test1@example.com",
+      createdAt: "2024-01-01T00:00:00Z"
+    },
+    {
+      id: "550e8400-e29b-41d4-a716-446655440001",
+      username: "testuser2",
+      email: "test2@example.com",
+      createdAt: "2024-01-02T00:00:00Z"
+    }
+  ])
+  resource_insertMany(data: [
+    {
+      id: "550e8400-e29b-41d4-a716-446655440002",
+      name: "Gold",
+      type: "Mineral",
+      baseValue: 10.0
+    },
+    {
+      id: "550e8400-e29b-41d4-a716-446655440003",
+      name: "Wood",
+      type: "Organic",
+      baseValue: 2.0
+    }
+  ])
+  gameSession_insertMany(data: [
+    {
+      id: "550e8400-e29b-41d4-a716-446655440004",
+      playerId: "550e8400-e29b-41d4-a716-446655440000",
+      name: "Game 1",
+      difficulty: "Easy",
+      createdAt: "2024-01-03T00:00:00Z",
+      lastSaveAt: "2024-01-03T01:00:00Z"
+    },
+    {
+      id: "550e8400-e29b-41d4-a716-446655440005",
+      playerId: "550e8400-e29b-41d4-a716-446655440001",
+      name: "Game 2",
+      difficulty: "Hard",
+      createdAt: "2024-01-04T00:00:00Z",
+      lastSaveAt: "2024-01-04T02:00:00Z"
+    }
+  ])
+  colony_insertMany(data: [
+    {
+      id: "550e8400-e29b-41d4-a716-446655440006",
+      gameSessionId: "550e8400-e29b-41d4-a716-446655440004",
+      playerId: "550e8400-e29b-41d4-a716-446655440000",
+      name: "Colony 1",
+      population: 100,
+      xCoordinate: 10,
+      yCoordinate: 20
+    },
+    {
+      id: "550e8400-e29b-41d4-a716-446655440007",
+      gameSessionId: "550e8400-e29b-41d4-a716-446655440005",
+      playerId: "550e8400-e29b-41d4-a716-446655440001",
+      name: "Colony 2",
+      population: 50,
+      xCoordinate: 30,
+      yCoordinate: 40
+    }
+  ])
+  colonyResource_insertMany(data: [
+    {
+      colonyId: "550e8400-e29b-41d4-a716-446655440006",
+      resourceId: "550e8400-e29b-41d4-a716-446655440002",
+      quantity: 500
+    },
+    {
+      colonyId: "550e8400-e29b-41d4-a716-446655440007",
+      resourceId: "550e8400-e29b-41d4-a716-446655440003",
+      quantity: 200
+    }
+  ])
+  technology_insertMany(data: [
+    {
+      id: "550e8400-e29b-41d4-a716-446655440008",
+      name: "Technology 1",
+      researchCost: 100,
+      researchTime: 60
+    },
+    {
+      id: "550e8400-e29b-41d4-a716-446655440009",
+      name: "Technology 2",
+      researchCost: 200,
+      researchTime: 120
+    }
+  ])
+  gameSessionTechnology_insertMany(data: [
+    {
+      gameSessionId: "550e8400-e29b-41d4-a716-446655440004",
+      technologyId: "550e8400-e29b-41d4-a716-446655440008",
+      isUnlocked: true
+    },
+    {
+      gameSessionId: "550e8400-e29b-41d4-a716-446655440005",
+      technologyId: "550e8400-e29b-41d4-a716-446655440009",
+      isUnlocked: false
+    }
+  ])
+  faction_insertMany(data: [
+    {
+      id: "550e8400-e29b-41d4-a716-446655440010",
+      gameSessionId: "550e8400-e29b-41d4-a716-446655440004",
+      name: "Faction 1",
+      attitude: "Friendly",
+      diplomacyStatus: "Allied"
+    },
+    {
+      id: "550e8400-e29b-41d4-a716-446655440011",
+      gameSessionId: "550e8400-e29b-41d4-a716-446655440005",
+      name: "Faction 2",
+      attitude: "Hostile",
+      diplomacyStatus: "War"
+    }
+  ])
+    building_insertMany(data: [
+    {
+      id: "550e8400-e29b-41d4-a716-446655440012",
+      colonyId: "550e8400-e29b-41d4-a716-446655440006",
+      name: "Building 1",
+      type: "Factory",
+      xCoordinate: 5,
+      yCoordinate: 5,
+      constructionDate: "2024-01-05T00:00:00Z",
+      productionRate: 5.0,
+      resourceStorage: 100,
+      upgradeLevel: 1,
+    },
+        {
+      id: "550e8400-e29b-41d4-a716-446655440013",
+      colonyId: "550e8400-e29b-41d4-a716-446655440007",
+      name: "Building 2",
+      type: "Mine",
+      xCoordinate: 15,
+      yCoordinate: 15,
+      constructionDate: "2024-01-06T00:00:00Z",
+      productionRate: 10.0,
+      resourceStorage: 50,
+      upgradeLevel: 2,
+    }
+  ])
+}

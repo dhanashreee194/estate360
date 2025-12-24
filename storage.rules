@@ -1,0 +1,32 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Helper function to check if user is a member of the company
+    function isCompanyMember(companyId, userId) {
+      return request.auth != null && 
+             request.auth.uid == userId &&
+             exists(/databases/$(database)/documents/companies/$(companyId)/members/$(userId));
+    }
+
+    // Helper function to check if user is admin or owner
+    function isAdminOrOwner(companyId, userId) {
+      return isCompanyMember(companyId, userId) && 
+             get(/databases/$(database)/documents/companies/$(companyId)/members/$(userId)).data.role in ['owner', 'admin'];
+    }
+
+    // Document files
+    match /{companyId}/{projectId}/{documentId}/{versionId} {
+      // Allow read access to any authenticated user in the company
+      allow read: if isCompanyMember(companyId, request.auth.uid);
+      
+      // Only allow uploads for company members
+      allow create: if isCompanyMember(companyId, request.auth.uid) &&
+                    request.resource.size < 50 * 1024 * 1024 && // 50MB limit
+                    request.resource.metadata['uploadedBy'] == request.auth.uid;
+      
+      // Only allow deletes for admins or the original uploader
+      allow delete: if isAdminOrOwner(companyId, request.auth.uid) || 
+                     request.resource.metadata['uploadedBy'] == request.auth.uid;
+    }
+  }
+}

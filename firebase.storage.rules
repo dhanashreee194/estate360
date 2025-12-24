@@ -1,0 +1,35 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() { return request.auth != null; }
+    function memberDoc(companyId) {
+      return get(/databases/(default)/documents/companies/$(companyId)/members/$(request.auth.uid));
+    }
+    function isMember(companyId) {
+      return isSignedIn() && memberDoc(companyId).exists() && memberDoc(companyId).data.status == 'active';
+    }
+    function hasRole(companyId, roles) {
+      return isMember(companyId) && roles.hasAny(memberDoc(companyId).data.role);
+    }
+
+    // KYC under companies/{companyId}/bookings/{bookingId}/kyc/{filename}
+    match /companies/{companyId}/bookings/{bookingId}/kyc/{filename} {
+      allow read, write: if hasRole(companyId, ['owner','admin','sales','accountant']) ||
+                         resource == null && // create
+                         (isMember(companyId) && request.auth.uid ==
+                           get(/databases/(default)/documents/companies/$(companyId)/bookings/$(bookingId)).data.createdBy);
+    }
+
+    // Generic booking documents: companies/{companyId}/bookings/{bookingId}/documents/{docType}/{docId}/v{version}/{filename}
+    match /companies/{companyId}/bookings/{bookingId}/documents/{docType}/{docId}/{rest=**} {
+      allow read: if isMember(companyId);
+      allow write: if hasRole(companyId, ['owner','admin','sales','accountant']);
+    }
+
+    // Project documents: companies/{companyId}/projects/{projectId}/documents/{docType}/{docId}/v{version}/{filename}
+    match /companies/{companyId}/projects/{projectId}/documents/{docType}/{docId}/{rest=**} {
+      allow read: if isMember(companyId);
+      allow write: if hasRole(companyId, ['owner','admin','accountant','sales','site']);
+    }
+  }
+}

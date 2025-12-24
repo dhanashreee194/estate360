@@ -1,0 +1,57 @@
+mutation CreateNewGameSession($playerId: UUID!, $name: String!, $difficulty: String!) @auth(level: USER) {
+  gameSession_insert(data: {
+    playerId: $playerId,
+    name: $name,
+    difficulty: $difficulty,
+    createdAt_expr: "request.time",
+    lastSaveAt_expr: "request.time"
+  })
+}
+
+query ListTechnologies @auth(level: PUBLIC, insecureReason: "This operation is safe to expose to the public") {
+  technologies {
+    id
+    name
+    description
+    researchCost
+    researchTime
+    unlocksBuildingType
+    unlocksUnitType
+  }
+}
+
+mutation CreateColony($gameSessionId: UUID!, $playerId: UUID!, $name: String!, $xCoordinate: Int!, $yCoordinate: Int!) @auth(level: USER) {
+  colony_insert(data: {
+    gameSessionId: $gameSessionId,
+    playerId: $playerId,
+    name: $name,
+    xCoordinate: $xCoordinate,
+    yCoordinate: $yCoordinate,
+    population: 100,
+    foundingDate_expr: "request.time"
+  })
+}
+
+query GetColony($id: UUID!) @auth(level: USER) {
+  colony(id: $id) {
+    id
+    name
+    population
+    xCoordinate
+    yCoordinate
+    buildings_on_colony {
+      id
+      name
+      type
+      upgradeLevel
+    }
+    colonyResources_on_colony {
+      resource {
+        name
+        type
+        baseValue
+      }
+      quantity
+    }
+  }
+}

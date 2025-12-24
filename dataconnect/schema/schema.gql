@@ -1,0 +1,79 @@
+type Player @table {
+  username: String!
+  email: String!
+  createdAt: Timestamp!
+  lastLogin: Timestamp
+  avatarUrl: String
+}
+
+type GameSession @table {
+  player: Player!
+  name: String!
+  createdAt: Timestamp!
+  lastSaveAt: Timestamp!
+  difficulty: String!
+  mapSeed: String
+  turnsPlayed: Int
+}
+
+type Colony @table {
+  gameSession: GameSession!
+  player: Player!
+  name: String!
+  xCoordinate: Int!
+  yCoordinate: Int!
+  population: Int!
+  prosperityScore: Int
+  happinessLevel: Int
+  foundingDate: Date
+}
+
+type Building @table {
+  colony: Colony!
+  name: String!
+  type: String!
+  xCoordinate: Int!
+  yCoordinate: Int!
+  constructionDate: Timestamp!
+  upgradeLevel: Int
+  productionRate: Float
+  resourceStorage: Int
+}
+
+type Resource @table {
+  name: String!
+  type: String!
+  baseValue: Float
+  description: String
+}
+
+type ColonyResource @table(key: ["colony", "resource"]) {
+  colony: Colony!
+  resource: Resource!
+  quantity: Int! # Assuming this linking table also stores the quantity of resources in a colony
+}
+
+type Technology @table {
+  name: String!
+  researchCost: Int!
+  researchTime: Int!
+  description: String
+  unlocksBuildingType: String
+  unlocksUnitType: String
+}
+
+type GameSessionTechnology @table(key: ["gameSession", "technology"]) {
+  gameSession: GameSession!
+  technology: Technology!
+  researchedDate: Timestamp # To track when it was researched in this session
+  isUnlocked: Boolean!
+}
+
+type Faction @table {
+  gameSession: GameSession!
+  name: String!
+  diplomacyStatus: String!
+  attitude: String!
+  leaderName: String
+  strengthRating: Int
+}

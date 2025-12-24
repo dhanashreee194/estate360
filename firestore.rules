@@ -1,0 +1,381 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Membership doc keyed by uid when active
+    function memberDoc(companyId) {
+      return get(/databases/$(database)/documents/companies/$(companyId)/members/$(request.auth.uid));
+    }
+
+    function isMember(companyId) {
+      return isSignedIn() &&
+        memberDoc(companyId).exists() &&
+        memberDoc(companyId).data.status == 'active';
+    }
+
+    function hasRole(companyId, roles) {
+      return isMember(companyId) &&
+        roles.hasAny(memberDoc(companyId).data.role);
+    }
+
+    // Users profile (for onCreate backfill & profile reads)
+    match /users/{userId} {
+      allow read: if isSignedIn() && request.auth.uid == userId;
+      allow create: if isSignedIn() && request.auth.uid == userId;
+      allow update: if isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Companies
+    match /companies/{companyId} {
+      // Members can read their company; creation allowed for signed-in users
+      allow read: if isMember(companyId);
+      allow create: if isSignedIn(); // Back-end should set initial owner membership
+      allow update, delete: if hasRole(companyId, ['owner', 'admin']);
+
+      // Memberships
+      match /members/{memberId} {
+        // Allow the creator of the company to create their own initial membership document
+        allow create: if isSignedIn() &&
+                       request.auth.uid == memberId &&
+                       get(/databases/$(database)/documents/companies/$(companyId)).data.createdBy == request.auth.uid;
+
+        // Owners/Admins can manage membership
+        allow list: if hasRole(companyId, ['owner', 'admin']);
+        allow read: if hasRole(companyId, ['owner', 'admin']) || (isMember(companyId) && request.auth.uid == memberId);
+        allow update, delete: if hasRole(companyId, ['owner', 'admin']);
+      }
+
+      // Invites: only admins/owners
+      match /invites/{inviteId} {
+        allow read, list: if hasRole(companyId, ['owner', 'admin']);
+        allow create, update, delete: if hasRole(companyId, ['owner', 'admin']);
+      }
+
+      // Projects
+      match /projects/{projectId} {
+        allow read, list: if isMember(companyId);
+        allow create, update, delete: if hasRole(companyId, ['owner', 'admin']);
+
+        // Tasks
+        match /tasks/{taskId} {
+          // Allow members to read tasks
+          allow read: if isMember(companyId);
+          
+          // Allow members to create tasks
+          allow create: if isMember(companyId) &&
+            request.resource.data.title != null &&
+            request.resource.data.status in ['todo', 'in_progress', 'done'] &&
+            (request.resource.data.assignedTo == null || 
+             exists(/databases/$(database)/documents/companies/$(companyId)/members/$(request.resource.data.assignedTo)));
+          
+          // Only task creator or admin can update/delete
+          allow update, delete: if (
+            isMember(companyId) && (
+              resource.data.createdBy == request.auth.uid ||
+              hasRole(companyId, ['owner', 'admin'])
+            )
+          );
+        }
+
+        // Plots
+        match /plots/{plotId} {
+          allow read, list: if isMember(companyId);
+          allow create, update, delete: if hasRole(companyId, ['owner', 'admin']);
+        }
+
+        // Payment plans for a project
+        match /paymentPlans/{planId} {
+          allow read, list: if isMember(companyId);
+          allow create, update, delete: if hasRole(companyId, ['owner', 'admin', 'accountant']);
+        }
+
+        // Phases
+        match /phases/{phaseId} {
+          allow read, list: if isMember(companyId);
+          allow create, update, delete: if hasRole(companyId, ['owner', 'admin']);
+        }
+
+        // Budgets (per category/month or overall)
+        match /budgets/{budgetId} {
+          allow read, list: if isMember(companyId);
+          allow create, update, delete: if hasRole(companyId, ['owner','admin','accountant']);
+        }
+
+        // Expenses (with invoice file path ref)
+        match /expenses/{expenseId} {
+          allow read, list: if isMember(companyId);
+          allow create, update, delete: if hasRole(companyId, ['owner','admin','accountant']);
+        }
+
+        // Derived financials (server-maintained aggregates)
+        match /projectFinancials/{pfId} {
+          allow read, list: if isMember(companyId);
+          allow create, update, delete: if false; // server-only via Functions
+        }
+
+        // Project-level stats (server-maintained)
+        match /projectStats/{docId} {
+          allow read, list: if isMember(companyId);
+          allow create, update, delete: if false;
+        }
+
+        // Blocks
+        match /blocks/{blockId} {
+          allow read, list: if isMember(companyId);
+          allow create, update, delete: if hasRole(companyId, ['owner', 'admin']);
+        }
+
+        // Construction Templates
+        match /constructionTemplates/{templateId} {
+          allow read, list: if isMember(companyId);
+          allow create, update, delete: if hasRole(companyId, ['owner','admin']);
+        }
+
+        // Tasks
+        match /tasks/{taskId} {
+          allow read, list: if isMember(companyId);
+          // owner/admin/accountant/sales can manage; site can update if assigned
+          allow create: if hasRole(companyId, ['owner','admin']);
+          allow update: if hasRole(companyId, ['owner','admin']) ||
+                        (hasRole(companyId, ['site']) &&
+                         request.resource.data.assigneeUid == request.auth.uid);
+          allow delete: if hasRole(companyId, ['owner','admin']);
+
+          // Validate status and progress range
+          allow update: if request.resource.data.status in ['not_started','in_progress','blocked','done'] &&
+                         request.resource.data.progressPct >= 0 && request.resource.data.progressPct <= 100;
+
+          // Task updates subcollection
+          match /taskUpdates/{updateId} {
+            allow read, list: if isMember(companyId);
+            // site can post updates if assigned to task
+            allow create: if hasRole(companyId, ['owner','admin']) ||
+                          (hasRole(companyId, ['site']) &&
+                           get(/databases/$(database)/documents/companies/$(companyId)/projects/$(projectId)/tasks/$(taskId)).data.assigneeUid == request.auth.uid);
+            // Immutable updates (audit log)
+            allow update, delete: if false;
+          }
+        }
+
+        // Buildings
+        match /buildings/{buildingId} {
+          allow read, list: if isMember(companyId);
+          allow create, update, delete: if hasRole(companyId, ['owner', 'admin']);
+
+          match /wings/{wingId} {
+            allow read, list: if isMember(companyId);
+            allow create, update, delete: if hasRole(companyId, ['owner', 'admin']);
+          }
+          match /flats/{flatId} {
+            allow read, list: if isMember(companyId);
+            allow create, update, delete: if hasRole(companyId, ['owner', 'admin']);
+          }
+        }
+
+        // Documents and versions
+        match /documents/{documentId} {
+          allow read: if isMember(companyId);
+          allow create: if isMember(companyId) && 
+                      request.resource.data.name != null &&
+                      request.resource.data.type != null &&
+                      request.resource.data.size is number &&
+                      request.resource.data.uploadedBy == request.auth.uid &&
+                      request.resource.data.createdAt == request.time;
+          allow update: if hasRole(companyId, ['owner', 'admin']) || 
+                      (isMember(companyId) && 
+                      request.resource.data.uploadedBy == request.auth.uid &&
+                      request.resource.data.createdAt == resource.data.createdAt);
+          allow delete: if hasRole(companyId, ['owner', 'admin']) || 
+                      (isMember(companyId) && resource.data.uploadedBy == request.auth.uid);
+
+          // Document versions subcollection
+          match /versions/{versionId} {
+            allow read: if isMember(companyId);
+            allow create: if isMember(companyId) && 
+                        request.resource.data.version is number &&
+                        request.resource.data.uploadedBy == request.auth.uid &&
+                        request.resource.data.uploadedAt == request.time;
+            // Versions are immutable after creation
+            allow update, delete: if false;
+          }
+        }
+      }
+
+ // Bookings collection rules
+      match /bookings/{bookingId} {
+        // Members can read bookings
+        allow read, list: if isMember(companyId);
+        
+        // Sales and above can create bookings (place on hold)
+        allow create: if hasRole(companyId, ['owner', 'admin', 'sales']) &&
+          // Required fields for new booking
+          request.resource.data.plotId != null &&
+          request.resource.data.userId == request.auth.uid &&
+          request.resource.data.status == 'pending' &&
+          request.resource.data.createdAt == request.time &&
+          request.resource.data.updatedAt == request.time &&
+          request.resource.data.holdExpiresAt is timestamp &&
+          request.resource.data.amount is number &&
+          request.resource.data.currency is string;
+          
+        // Update rules for bookings
+        allow update: if (
+          // Admins can update any booking
+          hasRole(companyId, ['owner', 'admin']) || 
+          // Sales can update their own bookings
+          (hasRole(companyId, ['sales']) && resource.data.userId == request.auth.uid)
+        ) && (
+          // Can only update specific fields
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status', 'kycDocs', 'paymentPlanId', 'updatedAt', 'cancelledAt', 
+            'cancelledBy', 'cancelledReason', 'confirmedAt'
+          ]) &&
+          // Status transition validation
+          (
+            // Can only move from pending to confirmed
+            (resource.data.status == 'pending' && request.resource.data.status == 'confirmed' && 
+             request.resource.data.kycDocs != null) ||
+            // Can cancel pending or confirmed bookings
+            (resource.data.status in ['pending', 'confirmed'] && 
+             request.resource.data.status == 'cancelled' &&
+             request.resource.data.cancelledBy != null) ||
+            // System can expire holds
+            (resource.data.status == 'pending' && request.resource.data.status == 'expired' && 
+             request.auth == null) ||
+            // Allow other field updates as long as status doesn't change
+            (resource.data.status == request.resource.data.status)
+          )
+        );
+        
+        // Only allow admins to delete bookings (typically soft delete by status change)
+        allow delete: if hasRole(companyId, ['owner', 'admin']);
+        
+        // Booking activities subcollection
+        match /activities/{activityId} {
+          allow read: if isMember(companyId);
+          allow create: if (
+            // System can log activities
+            request.auth == null ||
+            // Or user is creating an activity for their own booking
+            (isMember(companyId) && resource.data.userId == request.auth.uid) ||
+            // Or admin is creating an activity
+            hasRole(companyId, ['owner', 'admin', 'sales'])
+          );
+        }
+      }
+      
+      // Plots collection rules
+      match /plots/{plotId} {
+        // Members can read plots
+        allow read, list: if isMember(companyId);
+        
+        // Update rules for plots
+        allow update: if (
+          // Admins can update any plot
+          hasRole(companyId, ['owner', 'admin']) || 
+          // System can update plot status for booking flow
+          (request.auth == null && 
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+             'status', 'bookingId', 'holdExpiresAt', 'updatedAt'
+           ]))
+        ) && (
+          // Validate status transitions
+          (
+            // Can only place available plots on hold
+            (resource.data.status == 'available' && 
+             request.resource.data.status == 'on_hold' &&
+             request.resource.data.bookingId != null &&
+             request.resource.data.holdExpiresAt is timestamp) ||
+            // Can only book plots that are on hold
+            (resource.data.status == 'on_hold' && 
+             request.resource.data.status == 'booked' &&
+             request.resource.data.bookingId != null) ||
+            // Can release plots back to available
+            (resource.data.status in ['on_hold', 'booked'] && 
+             request.resource.data.status == 'available' &&
+             request.resource.data.bookingId == null &&
+             request.resource.data.holdExpiresAt == null) ||
+            // Allow other field updates as long as status doesn't change
+            (resource.data.status == request.resource.data.status)
+          )
+        );
+        
+        // Only admins can create/delete plots
+        allow create, delete: if hasRole(companyId, ['owner', 'admin']);
+      }
+      
+      // KYC documents in Storage
+      match /kyc/{userId}/{documentId} {
+        allow read: if (
+          // User can read their own documents
+          request.auth.uid == userId ||
+          // Admin/sales can read any KYC documents
+          hasRole(companyId, ['owner', 'admin', 'sales'])
+        );
+        
+        allow write: if (
+          // User can upload their own KYC documents
+          request.auth.uid == userId ||
+          // Admin can upload any KYC documents
+          hasRole(companyId, ['owner', 'admin'])
+        ) && (
+          // Validate file type and size
+          request.resource.contentType.matches('image/.*') &&
+          request.resource.size < 5 * 1024 * 1024 // 5MB max
+        );
+        
+        allow delete: if hasRole(companyId, ['owner', 'admin']);
+      }
+
+      // Leads collection rules (existing rules)
+      match /leads/{leadId} {
+        // Members can read leads
+        allow read, list: if isMember(companyId);
+
+        // Admins can create/update/delete all leads
+    allow create, update, delete: if hasRole(companyId, ['owner', 'admin']);
+
+    // Sales may update only leads assigned to them
+    allow update: if hasRole(companyId, ['sales']) &&
+                  request.resource.data.assignedTo == request.auth.uid;
+
+    // Lead activity (append-only for notes; stage/assign via privileged flows)
+    match /leadActivity/{activityId} {
+      allow read, list: if isMember(companyId);
+      // Anyone who can update the lead can append activity; notes can be added by assigned sales too
+      allow create: if hasRole(companyId, ['owner','admin']) ||
+                    (hasRole(companyId, ['sales']) &&
+                     get(/databases/$(database)/documents/companies/$(companyId)/leads/$(leadId)).data.assignedTo == request.auth.uid);
+
+      // Company-scoped bookings
+      match /bookings/{bookingId} {
+        allow read, list: if isMember(companyId);
+        allow create, update, delete: if hasRole(companyId, ['owner', 'admin', 'sales', 'accountant']);
+
+        // Invoices under a booking
+        match /invoices/{invoiceId} {
+          allow read, list: if isMember(companyId);
+          allow create: if hasRole(companyId, ['owner', 'admin', 'accountant']);
+          allow update, delete: if hasRole(companyId, ['owner', 'admin', 'accountant']);
+
+          match /receipts/{receiptId} {
+            allow read, list: if isMember(companyId);
+            allow create: if hasRole(companyId, ['owner', 'admin', 'accountant']);
+            allow update, delete: if hasRole(companyId, ['owner', 'admin', 'accountant']);
+          }
+        }
+      }
+
+      // Notifications (server-written)
+      match /notifications/{notificationId} {
+        allow read, list: if isMember(companyId);
+        allow create, update, delete: if false;
+      }
+    }
+  }
+}}
+}
